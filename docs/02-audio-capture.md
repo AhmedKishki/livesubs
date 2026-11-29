@@ -28,6 +28,7 @@ uv run livesubs --preflight --approach live-sim
 ```
 
 - Without a configured capture target, preflight lists the candidate sources on the current machine.
+- Interactive startup (`livesubs`) shows the source list. Connect an external microphone and press **R** to refresh without restarting. Enter rechecks the selected source before confirming. If it disappeared, the picker clears the selection and requires an arrow-key choice rather than switching to another microphone.
 - A device identifier is valid only on the machine that produced it, so no default device ships.
 - Target by `node.name`, never by numeric index. Numeric ids change across reboots and re-plugging, and a stale id either fails or silently selects a different device.
 - The live capture backend accepts a device directly, without editing the config file.
@@ -40,11 +41,41 @@ uv run livesubs --serve --approach live-sim --audio 'pw:YOUR_PIPEWIRE_NODE_NAME'
 - An unknown name is rejected before the server binds a port, with available sources in the error.
 - Do not rely on the system default microphone. It may be muted or disconnected, as the reference deployment's headset was.
 - Calibration rejects digitally silent input. Quiet room noise is a different condition and needs a speech test.
+- Preflight accepts the same explicit target, overriding `capture.target` for that check only:
+
+```bash
+uv run livesubs --preflight --approach live-sim --audio 'pw:YOUR_PIPEWIRE_NODE_NAME'
+```
+
+- A signal-level pass establishes that audio arrived, not that speech is intelligible or recognition works. Noise, hum and reverberation can all produce a healthy-looking level. Test the actual lecture microphone with a viewer connected and confirm the words, not just the meter.
+- A 3.5 mm microphone usually uses an existing headset/analog source rather than appearing as a new device with its own name. The laptop socket and plug must support microphone input. An output-only socket or incompatible headset wiring needs an appropriate adapter or USB audio interface.
+- If the operating system exposes no capture source for a connected device, check its input-capable sound-card profile and selected input port in the system sound settings. The app lists exposed PipeWire sources; it does not change profiles, ports or mute switches automatically.
+- Discovery errors reject live capture rather than allowing an unvalidated target. Capture and calibration disable fallback and reconnection to a different source. A missing or disconnected source must report a capture failure rather than silently using the laptop microphone.
+
+## Optional local noise reduction
+
+EasyEffects can run DeepFilterNet locally before livesubs captures the audio. This is an optional noise-suppression experiment, not a verified cure for hall reverberation. The recognition and translation providers still need their normal network access.
+
+1. Install an EasyEffects build that includes Deep Noise Remover. The Flathub package bundles the required plugin.
+2. Keep the physical microphone and speakers as the system defaults. In EasyEffects, select the physical microphone explicitly rather than following future default-device changes.
+3. Disable automatic processing of other input and output applications, microphone monitoring and audio sharing. Leave the output effects chain empty.
+4. Enable only Deep Noise Remover on the input chain. Start with conservative attenuation and compare it with bypass; stronger suppression can remove weak speech.
+5. Start EasyEffects before livesubs and explicitly select its processed source in the microphone picker.
+
+```bash
+livesubs --audio pw:easyeffects_source
+```
+
+Both physical `Audio/Source` nodes and virtual `Audio/Source/Virtual` nodes are listed and validated by exact `node.name`. No virtual microphone is selected automatically, and installing or opening EasyEffects alone does not establish that livesubs is capturing processed audio. If the source is missing, keep EasyEffects running and press **R** in the picker. A stopped processor is a capture failure, not permission to fall back to another microphone.
+
+Calibration still checks the selected virtual source for signal and clipping, but it cannot assume that the virtual source owns a physical ALSA gain control. Correct a clipped physical input before filtering. With a processed source selected, the saved WAV contains that processed input; livesubs does not also archive the upstream physical microphone. Existing recordings are not modified.
+
+Accept the setup only after an enabled/bypassed comparison with a connected viewer shows better word recognition without unacceptable delay. Test both close speech and the actual hall PA path. Keep the physical source available as an explicit alternative rather than stacking additional effects without measurement.
 
 ## Requesting the capture format
 
 - Request the stream format with `--rate`, `--channels` and `--format`, never with `-P`.
-- `-P` sets node properties, which `pw-record` does not negotiate the stream format from, so the request is silently ignored and the device defaults to 48 kHz stereo.
+- `-P` sets node properties, which `pw-record` does not negotiate the stream format from, so a format request there is silently ignored and the device defaults to 48 kHz stereo. The capture command uses `-P` only for strict source-routing properties.
 - Reading 48 kHz stereo as 16 kHz mono would deliver six times the expected data rate and corrupt audio-clock timings.
 
 ## Capture backends
@@ -63,6 +94,7 @@ uv run livesubs --serve --approach live-sim --audio 'pw:YOUR_PIPEWIRE_NODE_NAME'
 ```bash
 pw-record \
   --target 'YOUR_PIPEWIRE_NODE_NAME' \
+  -P '{ node.dont-fallback=true node.dont-reconnect=true node.linger=false }' \
   --rate 16000 \
   --channels 1 \
   --format s16 \
@@ -129,16 +161,18 @@ pw-record \
 - **Adaptive noise floor.** A rolling minimum falls fast and rises slowly, so speech does not immediately become the new room-noise baseline.
 - **Warm-up.** For the first 500 ms the floor tracks upward quickly, so a room louder than the initial guess is characterised in a fraction of a second. The cost is at most one 20 ms frame of phantom speech, which cannot produce a subtitle because `min_segment_ms` is twenty times longer.
 - **Floor ceiling.** The floor is capped at -45 dBFS so sustained loud input continues to count as speech.
-- **DC offset removal.** Each frame is centred independently rather than waiting for a running average to settle.
-- **Level metering.** Reported to the pipeline through the `on_stats` callback. No console page consumes it yet.
+- **DC-centred metering.** Each frame is centred independently for level measurements rather than waiting for a running average to settle. The original PCM still goes to the recogniser; this does not filter the uploaded audio.
+- **Level metering.** Reported to the pipeline through the `on_stats` callback. The operator console shows RMS, peak, estimated noise floor, VAD activity and clipping. These energy measurements do not measure speech intelligibility.
 - **Clipping detection.** Report only. Ingest never scales clipped PCM. Bounded, verified, downward-only hardware gain protection is the capture backend's job, not digital AGC.
 
-## Deferred option: the 3.5 mm jack
+## Connecting a direct hall feed
 
 - The machine exposes an analog capture input at the "Headphones Stereo Microphone" node above.
 - If the powered speaker provides an aux or headphone output, a cable to the capture input avoids the room-acoustic path.
 - It is a microphone-level input. A line-level source clips unless the speaker's output volume is reduced or a small attenuator is used.
 - Calibrate the level before relying on it and inspect clipping diagnostics.
+- Use a compatible audio interface for a balanced microphone or mixer feed. A balanced mono signal is not a stereo signal; an unsuitable adapter can cause cancellation when the input is mixed to mono. Never connect a speaker-level output directly to the laptop's microphone input.
+- A direct feed avoids the room's speaker-to-microphone path. Livesubs has no internal echo canceller or speech denoiser; optional external processing is described above. Reducing clipping cannot repair reverberant or missing speech. The actual feed still needs an end-to-end recognition test.
 
 ## Multi-microphone beamforming
 

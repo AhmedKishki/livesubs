@@ -44,23 +44,24 @@ class _Fd:
 class _Session:
     """Run the picker against one pseudoterminal and drive it from the master."""
 
-    def __init__(self, sources, *, preferred: str | None = None) -> None:
+    def __init__(self, sources, *, preferred: str | None = None, refresh_sources=None) -> None:
         self.master, self.slave = pty.openpty()
         self.termios_before = termios.tcgetattr(self.slave)
         self.result: str | None = None
         self.error: BaseException | None = None
         self.output = bytearray()
         self._thread = threading.Thread(
-            target=self._run, args=(sources, preferred), daemon=True
+            target=self._run, args=(sources, preferred, refresh_sources), daemon=True
         )
         self._thread.start()
         self._drain_until(_HELP)
 
-    def _run(self, sources, preferred: str | None) -> None:
+    def _run(self, sources, preferred: str | None, refresh_sources) -> None:
         try:
             self.result = select_microphone(
                 sources,
                 preferred=preferred,
+                refresh_sources=refresh_sources,
                 input_stream=_Fd(self.slave),
                 output_stream=_Fd(self.slave),
             )
@@ -122,8 +123,8 @@ class _Session:
 
 
 @contextmanager
-def pty_session(sources, *, preferred: str | None = None):
-    session = _Session(sources, preferred=preferred)
+def pty_session(sources, *, preferred: str | None = None, refresh_sources=None):
+    session = _Session(sources, preferred=preferred, refresh_sources=refresh_sources)
     try:
         yield session
     finally:
@@ -220,6 +221,72 @@ def test_the_node_is_returned_not_the_description() -> None:
     with pty_session([("exact.node.name", "Friendly Label")]) as session:
         result = session.confirm()
     assert result == "exact.node.name"
+
+
+def test_refresh_finds_a_microphone_connected_while_the_picker_is_open() -> None:
+    connected = [("internal", "Laptop microphone")]
+    with pty_session(connected, refresh_sources=lambda: list(connected)) as session:
+        assert b"R: refresh" in session.output
+        connected.append(("usb", "External USB microphone"))
+        session.send(b"r")
+        session.send(b"\x1b[B")
+        assert session.confirm() == "usb"
+        assert b"External USB microphone" in session.output
+
+
+def test_refresh_preserves_selection_by_name_not_position() -> None:
+    refreshed = [SOURCES[2], SOURCES[0], SOURCES[1]]
+    with pty_session(
+        SOURCES, preferred="node1", refresh_sources=lambda: refreshed
+    ) as session:
+        session.send(b"R")
+        assert session.confirm() == "node1"
+
+
+def test_refresh_does_not_replace_an_unplugged_selection_with_another_microphone() -> None:
+    with pty_session(
+        SOURCES, preferred="node1", refresh_sources=lambda: [SOURCES[0]]
+    ) as session:
+        session.send(b"r\r")
+        assert session.result is None
+        assert session._thread.is_alive()
+        session.send(b"\x1b[B")
+        assert session.confirm() == "node0"
+        assert b"No microphone selected" in session.output
+        assert b"\x1b[4A\r\x1b[J" in session.output  # Clear removed rows as well.
+
+
+def test_confirmation_rechecks_that_the_selected_microphone_still_exists() -> None:
+    with pty_session(
+        [("usb", "External microphone")], refresh_sources=lambda: [SOURCES[0]]
+    ) as session:
+        session.send(b"\r")
+        assert session.result is None
+        assert session._thread.is_alive()
+        session.send(b"\x1b[A")
+        assert session.confirm() == "node0"
+
+
+def test_an_empty_picker_can_refresh_after_a_microphone_is_connected() -> None:
+    connected = []
+    with pty_session([], refresh_sources=lambda: list(connected)) as session:
+        assert b"No microphone sources" in session.output
+        session.send(b"\r\x1b[B")  # Empty confirmation and navigation must be safe.
+        connected.append(("usb", "External microphone"))
+        session.send(b"r\x1b[B")
+        assert session.confirm() == "usb"
+
+
+def test_refresh_failure_restores_terminal_state() -> None:
+    def failed():
+        raise ValueError("Cannot list PipeWire microphones")
+
+    with pty_session(SOURCES, refresh_sources=failed) as session:
+        session.send(b"r")
+        session.finish()
+        assert isinstance(session.error, ValueError)
+        assert termios.tcgetattr(session.slave) == session.termios_before
+        assert _CURSOR_VISIBLE in session.output
 
 
 def test_escape_cancels_restores_the_terminal_and_shows_the_cursor() -> None:

@@ -101,6 +101,30 @@ def test_diagnostics_do_not_select_a_microphone(startup):
     assert not startup["serve"]
 
 
+def test_preflight_checks_the_explicit_microphone_not_the_saved_target(startup, monkeypatch):
+    settings = Settings(_env_file=None, capture={"target": "saved-internal-mic"})
+    monkeypatch.setattr(cli, "get_settings", lambda path: settings)
+
+    assert cli.main(
+        ["--preflight", "--approach", "live-sim", "--audio", "pw: external-usb-mic "]
+    ) == 0
+
+    checked, approach = startup["preflight"][0]
+    assert checked.capture_target == "external-usb-mic"
+    assert approach == "live-sim"
+    assert settings.capture_target == "saved-internal-mic"
+    assert not startup["prepare"]
+    assert not startup["serve"]
+
+
+@pytest.mark.parametrize("audio", ["synth", "file:lecture.wav", "pw:", "pw:   "])
+def test_preflight_rejects_non_microphone_audio_instead_of_ignoring_it(startup, audio):
+    assert cli.main(["--preflight", "--approach", "live-sim", "--audio", audio]) == 2
+    assert not startup["preflight"]
+    assert not startup["prepare"]
+    assert not startup["serve"]
+
+
 @pytest.mark.parametrize("error", [KeyboardInterrupt(), EOFError()])
 def test_cancel_is_handled_without_traceback(startup, monkeypatch, capsys, error):
     def cancel(*args, **kwargs):

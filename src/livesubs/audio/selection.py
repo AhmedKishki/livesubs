@@ -1,7 +1,7 @@
 """Interactive microphone picker for a Linux terminal.
 
-**Pure UI, no discovery.** The caller enumerates PipeWire sources and passes
-``(node.name, node.description)`` pairs in; this module never runs ``pw-dump``,
+**Caller-owned discovery.** The caller passes ``(node.name, node.description)``
+pairs and an optional refresh callback; this module never runs ``pw-dump``,
 imports configuration or spawns anything. That keeps discovery in one place
 (:func:`livesubs.audio.pw_record.pipewire_sources`) and makes the picker usable
 from any front end that already has a candidate list.
@@ -32,7 +32,7 @@ import sys
 import termios
 import tty
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import TextIO
 
 __all__ = ["select_microphone"]
@@ -48,6 +48,7 @@ def select_microphone(
     sources: Sequence[tuple[str, str]],
     *,
     preferred: str | None = None,
+    refresh_sources: Callable[[], Sequence[tuple[str, str]]] | None = None,
     input_stream: TextIO | None = None,
     output_stream: TextIO | None = None,
 ) -> str:
@@ -57,20 +58,24 @@ def select_microphone(
     follows the selection in long lists. ``preferred`` highlights the matching
     node if it is listed, otherwise the first entry is highlighted.
 
-    Raises :class:`ValueError` when there is nothing to choose from or when
-    either stream is not an interactive terminal, :class:`EOFError` when input
+    With ``refresh_sources``, R refreshes the list and Enter rechecks the selected
+    name. Removing a selected source clears the selection rather than choosing a
+    different microphone. An empty list can wait for a newly connected source.
+
+    Raises :class:`ValueError` when there is nothing to choose from and no refresh
+    callback, or when either stream is not an interactive terminal, :class:`EOFError` when input
     ends, and :class:`KeyboardInterrupt` when the operator presses Esc or
     Ctrl-C. Terminal state is restored in every case.
     """
 
     entries = list(sources)
-    if not entries:
+    if not entries and refresh_sources is None:
         raise ValueError("no microphone sources available to choose from")
 
     in_fd = _tty_fd(input_stream if input_stream is not None else sys.stdin, "standard input")
     out_fd = _tty_fd(output_stream if output_stream is not None else sys.stderr, "standard error")
 
-    current = 0
+    current = 0 if entries else None
     if preferred is not None:
         for index, (name, _) in enumerate(entries):
             if name == preferred:
@@ -83,19 +88,31 @@ def select_microphone(
         saved = termios.tcgetattr(in_fd)
         tty.setraw(in_fd)
         os.write(out_fd, b"\x1b[?25l")
-        drawn = _render(out_fd, entries, current, 0)
+        drawn = _render(out_fd, entries, current, 0, can_refresh=refresh_sources is not None)
         while True:
             key = _read_key(in_fd)
-            if key == "enter":
-                return entries[current][0]
             if key == "escape":
                 raise KeyboardInterrupt
-            if key == "up":
-                current = (current - 1) % len(entries)
-                drawn = _render(out_fd, entries, current, drawn)
-            elif key == "down":
-                current = (current + 1) % len(entries)
-                drawn = _render(out_fd, entries, current, drawn)
+            if refresh_sources is not None and key in ("refresh", "enter"):
+                selected = entries[current][0] if current is not None else None
+                entries = list(refresh_sources())
+                current = next(
+                    (index for index, (name, _) in enumerate(entries) if name == selected),
+                    None,
+                )
+                if key == "enter" and current is not None:
+                    return entries[current][0]
+            elif key == "enter" and current is not None:
+                return entries[current][0]
+            elif key == "up" and entries:
+                current = (current - 1) % len(entries) if current is not None else len(entries) - 1
+            elif key == "down" and entries:
+                current = (current + 1) % len(entries) if current is not None else 0
+            else:
+                continue
+            drawn = _render(
+                out_fd, entries, current, drawn, can_refresh=refresh_sources is not None
+            )
     finally:
         reset = bytearray()
         if drawn:
@@ -143,19 +160,28 @@ def _sanitize(text: str) -> str:
 def _render(
     out_fd: int,
     entries: Sequence[tuple[str, str]],
-    current: int,
+    current: int | None,
     previous_lines: int,
+    *,
+    can_refresh: bool = False,
 ) -> int:
     """Draw the list in place and return the number of owned lines."""
 
     size = os.get_terminal_size(out_fd)
     columns = size.columns or 80
-    visible = min(len(entries), max(1, (size.lines or 24) - 3))
-    start = max(0, min(current - visible // 2, len(entries) - visible))
     width = max(1, columns - 1)
+    notice = ""
+    if not entries:
+        notice = "No microphone sources. Connect an input, then press R to refresh."
+    elif current is None:
+        notice = "No microphone selected. Use arrows to choose before confirming."
+    visible = min(len(entries), max(1, (size.lines or 24) - 3 - bool(notice)))
+    start = max(0, min((current or 0) - visible // 2, len(entries) - visible))
     lines: list[str] = []
     if previous_lines:
         lines.append(f"\x1b[{previous_lines}A\r\x1b[J")
+    if notice:
+        lines.append("\r\x1b[K" + _fit_line(notice, width) + "\r\n")
     for index in range(start, start + visible):
         name, description = entries[index]
         label = _sanitize(description) or _sanitize(name)
@@ -165,12 +191,12 @@ def _render(
             lines.append("\r\x1b[K\x1b[7m" + _fit_line("> " + text, width) + "\x1b[0m\r\n")
         else:
             lines.append("\r\x1b[K" + _fit_line("  " + text, width) + "\r\n")
-    help_text = _HELP
-    if visible < len(entries):
+    help_text = "Arrows: choose  R: refresh  Enter: confirm  Esc: cancel" if can_refresh else _HELP
+    if visible < len(entries) and current is not None:
         help_text += f"  {current + 1}/{len(entries)}"
     lines.append("\r\x1b[K" + _fit_line(help_text, width) + "\r\n")
     os.write(out_fd, "".join(lines).encode("utf-8", "replace"))
-    return visible + 1
+    return visible + bool(notice) + 1
 
 
 def _fit_line(text: str, width: int) -> str:
@@ -222,13 +248,15 @@ def _read_byte_timeout(in_fd: int, timeout: float) -> bytes | None:
 
 
 def _read_key(in_fd: int) -> str:
-    """Translate one key press into ``enter``, ``up``, ``down``, ``escape`` or ``ignore``."""
+    """Translate one key press, including R for caller-owned discovery refresh."""
 
     char = _read_byte(in_fd)
     if char in _ENTER:
         return "enter"
     if char == _CTRL_C:
         raise KeyboardInterrupt
+    if char in (b"r", b"R"):
+        return "refresh"
     if char == _ESCAPE:
         second = _read_byte_timeout(in_fd, _ESCAPE_TIMEOUT)
         if second is None:

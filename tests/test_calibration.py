@@ -345,6 +345,26 @@ def test_cancelled_check_never_starts_a_recorder(monkeypatch):
         measure_capture("fake", stop_event=stop)
 
 
+def test_measurement_uses_strict_routing_and_real_format_flags(monkeypatch):
+    commands = []
+    target = 'selected microphone; $(not-a-shell-command)'
+
+    def spawn(argv, **kwargs):
+        commands.append((argv, kwargs))
+        raise OSError("injected spawn failure")
+
+    monkeypatch.setattr(calibration.subprocess, "Popen", spawn)
+    with pytest.raises(CalibrationError, match="CAPTURE_START_FAILED"):
+        measure_capture(target, sample_rate=48000, binary="injected-recorder")
+    argv, kwargs = commands[0]
+    assert argv == [
+        "injected-recorder", "--target", target,
+        "-P", "{ node.dont-fallback=true node.dont-reconnect=true node.linger=false }",
+        "--rate", "48000", "--channels", "1", "--format", "s16", "-",
+    ]
+    assert not kwargs.get("shell", False)
+
+
 def test_startup_budget_expires_without_another_capture_or_gain_change(monkeypatch):
     mixer, targets, remaining = stage(monkeypatch, [reading(-3, .1)] * 2)
     ticks = iter([0.0, 26.0])

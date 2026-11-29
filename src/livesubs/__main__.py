@@ -178,7 +178,7 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="SPEC",
         default=None,
         help=(
-            "preferred pw:TARGET for startup, or input for --serve. "
+            "pw:TARGET for startup or --preflight, or input for --serve. "
             f"One of: {SYNTAX}"
         ),
     )
@@ -769,6 +769,16 @@ def _dispatch(args: argparse.Namespace) -> int:
         from livesubs.preflight import _main as preflight_main
 
         settings = get_settings(config_path).for_session(speaker=args.speaker)
+        if args.audio is not None:
+            if not args.audio.startswith("pw:") or not args.audio[3:].strip():
+                raise ValueError(
+                    "--preflight --audio accepts pw:TARGET; use --serve for file or test audio"
+                )
+            settings = settings.model_copy(
+                update={
+                    "capture": settings.capture.model_copy(update={"target": args.audio[3:].strip()})
+                }
+            )
         name = args.approach or _default_approach()
         validate_speaker(settings, name)
         return preflight_main(

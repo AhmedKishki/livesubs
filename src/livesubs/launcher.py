@@ -117,9 +117,11 @@ def _choose_target(
     """Return the chosen source, or raise with an operator-facing message."""
 
     sources = _enumerate_sources()
-    if not sources:
+    if not sources and not interactive:
         raise ValueError(
-            "No PipeWire microphone source found. Check that PipeWire is running."
+            "No PipeWire microphone source found. Check that PipeWire is running and "
+            "the sound card has an input-capable profile. A 3.5 mm microphone may use "
+            "the existing headset/analog input rather than appear as a new device."
         )
 
     names = [name for name, _ in sources]
@@ -128,6 +130,12 @@ def _choose_target(
     configured = settings.capture_target.strip() or None
 
     if interactive:
+        print(
+            "Connect external microphones, then press R to refresh the list.\n"
+            "A 3.5 mm microphone may use an existing headset/analog source. If no input\n"
+            "appears, check the input profile and port in the system sound settings.",
+            file=output_stream,
+        )
         # A preference never bypasses confirmation. Missing preferences warn and
         # leave the operator to choose from the actual source list.
         if explicit is not None and explicit not in name_set:
@@ -192,7 +200,7 @@ def _select_microphone(
 
     from livesubs.audio.selection import select_microphone
 
-    return select_microphone(sources, preferred=preferred)
+    return select_microphone(sources, preferred=preferred, refresh_sources=_enumerate_sources)
 
 
 # --- provider bootstrap --------------------------------------------------------

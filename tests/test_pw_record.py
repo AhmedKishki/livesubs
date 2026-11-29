@@ -234,17 +234,61 @@ def test_a_known_target_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
     assert PwRecordSource("good_mic").target == "good_mic"
 
 
-def test_being_unable_to_enumerate_does_not_block_capture(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("target", [
+    "easyeffects_source", "easyeffects_source_old", "Easy Effects Source", "42",
+])
+def test_virtual_target_validation_requires_exact_node_name(
+    monkeypatch: pytest.MonkeyPatch, target: str,
 ) -> None:
-    """pw-dump missing is our problem, not the device's."""
+    dump = [{
+        "id": 42,
+        "type": "PipeWire:Interface:Node",
+        "info": {"props": {
+            "media.class": "Audio/Source/Virtual",
+            "node.name": "easyeffects_source",
+            "node.description": "Easy Effects Source",
+        }},
+    }]
+    monkeypatch.setattr(pw_record.subprocess, "run", lambda args, **kw:
+                        subprocess.CompletedProcess(args, 0, json.dumps(dump), ""))
+
+    if target == "easyeffects_source":
+        assert PwRecordSource(target).target == "easyeffects_source"
+    else:
+        with pytest.raises(ValueError, match="no capture source named"):
+            PwRecordSource(target)
+
+
+def test_disappeared_virtual_target_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pw_record.subprocess, "run", lambda args, **kw:
+                        subprocess.CompletedProcess(args, 0, "[]", ""))
+
+    with pytest.raises(ValueError, match="no capture source named 'easyeffects_source'"):
+        PwRecordSource("easyeffects_source")
+
+
+@pytest.mark.parametrize("error", [
+    RuntimeError("pw-dump is not installed"), FileNotFoundError("pw-dump"),
+    subprocess.TimeoutExpired("pw-dump", 15), ValueError("invalid JSON"),
+])
+def test_being_unable_to_enumerate_blocks_capture(
+    monkeypatch: pytest.MonkeyPatch, error: Exception,
+) -> None:
+    """Never accept an unverified target because discovery itself failed."""
 
     def boom() -> list[tuple[str, str]]:
-        raise RuntimeError("pw-dump is not installed")
+        raise error
 
     monkeypatch.setattr(pw_record, "pipewire_sources", boom)
 
-    assert PwRecordSource("anything").target == "anything"
+    with pytest.raises(ValueError, match="cannot verify.*check that pw-dump"):
+        PwRecordSource("anything")
+
+
+@pytest.mark.parametrize("target", ["", " ", None])
+def test_missing_target_is_rejected_even_without_discovery(target):
+    with pytest.raises(ValueError, match="explicit PipeWire source name"):
+        PwRecordSource(target, validate_target=False)
 
 
 def test_validation_can_be_skipped_for_injected_binaries(tmp_path: Path) -> None:
@@ -273,6 +317,16 @@ def test_pipewire_sources_returns_only_capture_nodes(
             "type": "PipeWire:Interface:Node",
             "info": {
                 "props": {
+                    "media.class": "Audio/Source/Virtual",
+                    "node.name": "easyeffects_source",
+                    "node.description": "Easy Effects Source",
+                }
+            },
+        },
+        {
+            "type": "PipeWire:Interface:Node",
+            "info": {
+                "props": {
                     "media.class": "Audio/Sink",
                     "node.name": "speakers",
                     "node.description": "Speakers",
@@ -287,7 +341,28 @@ def test_pipewire_sources_returns_only_capture_nodes(
 
     monkeypatch.setattr(pw_record.subprocess, "run", fake_run)
 
-    assert pipewire_sources() == [("mic", "A Microphone")]
+    assert pipewire_sources() == [
+        ("mic", "A Microphone"), ("easyeffects_source", "Easy Effects Source"),
+    ]
+
+
+@pytest.mark.parametrize("media_class", [
+    "Audio/Sink", "Audio/Sink/Virtual", "Stream/Input/Audio", "Stream/Output/Audio",
+    "Audio/Source/Monitor", "Audio/Source/Virtual/Monitor", None,
+])
+def test_pipewire_sources_excludes_non_capture_classes(
+    monkeypatch: pytest.MonkeyPatch, media_class: str | None,
+) -> None:
+    dump = [{
+        "type": "PipeWire:Interface:Node",
+        "info": {"props": {"media.class": media_class, "node.name": "not_a_mic"}},
+    }]
+    monkeypatch.setattr(pw_record.subprocess, "run", lambda args, **kw:
+                        subprocess.CompletedProcess(args, 0, json.dumps(dump), ""))
+
+    assert pipewire_sources() == []
+    with pytest.raises(ValueError, match="no capture source named 'not_a_mic'"):
+        PwRecordSource("not_a_mic")
 
 
 def test_pipewire_sources_raises_when_pw_dump_fails(
@@ -300,6 +375,26 @@ def test_pipewire_sources_raises_when_pw_dump_fails(
 
     with pytest.raises(RuntimeError, match="pw-dump failed"):
         pipewire_sources()
+
+
+@pytest.mark.parametrize("dump", [
+    "not JSON", "null", "{}", '[null]', '[1]',
+    '[{"type":"PipeWire:Interface:Node","info":null}]',
+    '[{"type":"PipeWire:Interface:Node","info":{"props":[]}}]',
+    json.dumps([{"type": "PipeWire:Interface:Node", "info": {"props": {
+        "media.class": "Audio/Source", "node.name": 42,
+    }}}]),
+    json.dumps([{"type": "PipeWire:Interface:Node", "info": {"props": {
+        "media.class": "Audio/Source", "node.name": "mic", "node.description": [],
+    }}}]),
+])
+def test_malformed_discovery_is_normalized_and_fails_closed(monkeypatch, dump):
+    monkeypatch.setattr(pw_record.subprocess, "run", lambda args, **kw:
+                        subprocess.CompletedProcess(args, 0, dump, ""))
+    with pytest.raises(RuntimeError, match="pw-dump returned"):
+        pipewire_sources()
+    with pytest.raises(ValueError, match="cannot verify PipeWire capture source"):
+        PwRecordSource("mic")
 
 
 # NOTE: `pipewire_sources()` against the real PipeWire, and `PwRecordSource` against
@@ -322,6 +417,8 @@ async def test_a_clean_close_is_not_reported_as_a_failure(
 
     binary = fake_recorder(tmp_path, "exec sleep 60")
     source = PwRecordSource("fake", binary=binary, validate_target=False)
+    notices = []
+    source.set_calibration_reporter(notices.append)
 
     task = asyncio.create_task(drain(source))
     await asyncio.sleep(0.2)
@@ -331,20 +428,28 @@ async def test_a_clean_close_is_not_reported_as_a_failure(
         await asyncio.wait_for(task, timeout=5.0)
 
     assert "capture stopped" not in caplog.text
+    assert not any(n.state == "failed" for n in notices)
 
 
+@pytest.mark.parametrize("exit_code", [0, 1])
 async def test_an_unexpected_death_is_still_reported(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, exit_code: int,
 ) -> None:
     """The one that matters must survive the fix for the one that did not."""
 
-    binary = fake_recorder(tmp_path, "exit 1")
+    binary = fake_recorder(tmp_path, f"echo 'device unplugged' >&2; exit {exit_code}")
     source = PwRecordSource("fake", binary=binary, validate_target=False)
+    notices = []
+    source.set_calibration_reporter(notices.append)
 
     with caplog.at_level(logging.ERROR, logger="livesubs.audio.pw_record"):
         await drain(source)
 
     assert "capture stopped" in caplog.text
+    assert len(notices) == 1
+    assert notices[0].state == "failed"
+    assert "device unplugged" in notices[0].message
+    assert "'fake'" in notices[0].message
 
 
 async def test_an_unexpected_death_still_marks_the_source_dead(tmp_path: Path) -> None:
@@ -363,6 +468,31 @@ async def test_an_unexpected_death_still_marks_the_source_dead(tmp_path: Path) -
 
 def option_value(argv: list[str], flag: str) -> str | None:
     return argv[argv.index(flag) + 1] if flag in argv else None
+
+
+def test_source_disappearing_after_validation_cannot_enable_fallback(monkeypatch):
+    available = [("external-mic", "External microphone")]
+    monkeypatch.setattr(pw_record, "pipewire_sources", lambda: list(available))
+    source = PwRecordSource("external-mic")
+    available.clear()  # Unplugged between constructor validation and spawn.
+    commands = []
+
+    def spawn(argv, **kwargs):
+        commands.append((argv, kwargs))
+        raise OSError("target disappeared")
+
+    monkeypatch.setattr(pw_record.subprocess, "Popen", spawn)
+    try:
+        with pytest.raises(OSError, match="target disappeared"):
+            source._spawn()
+        argv, kwargs = commands[0]
+        assert option_value(argv, "--target") == "external-mic"
+        assert option_value(argv, "-P") == (
+            "{ node.dont-fallback=true node.dont-reconnect=true node.linger=false }"
+        )
+        assert not kwargs.get("shell", False)
+    finally:
+        source._stderr.close()
 
 
 async def test_the_command_requests_the_format_pw_record_understands(
@@ -392,15 +522,14 @@ async def test_the_command_requests_the_format_pw_record_understands(
 
     await collect(source)
 
-    argv = argv_path.read_text(encoding="utf-8").split()
+    argv = argv_path.read_text(encoding="utf-8").splitlines()
     assert option_value(argv, "--rate") == "16000"
     assert option_value(argv, "--channels") == "1"
     assert option_value(argv, "--format") == "s16"
     assert option_value(argv, "--target") == "mic"
 
-    assert "-P" not in argv, (
-        "-P sets node properties, which pw-record does not negotiate the format from, "
-        "so the request would be ignored and the device would use 48 kHz stereo"
+    assert option_value(argv, "-P") == (
+        "{ node.dont-fallback=true node.dont-reconnect=true node.linger=false }"
     )
 
 
@@ -469,7 +598,7 @@ async def test_prepare_is_once_and_precedes_spawn(tmp_path, monkeypatch):
     frames = await collect(source)
     assert len(frames) == 1
     assert calls == [('fake', 16000)]
-    assert [notice.state for notice in notices] == ['ready']
+    assert [notice.state for notice in notices] == ['ready', 'failed']
 
 
 async def test_disabled_calibration_never_queries_gain(tmp_path, monkeypatch):
@@ -671,8 +800,9 @@ async def test_a_failed_correction_restores_the_gain_and_keeps_capturing(tmp_pat
 
     assert b''.join(f.pcm for f in frames) == payload
     assert gain.restored == [FakeSetting(10)]
-    assert notices[-1].state == 'degraded'
-    assert 'did not improve' in notices[-1].message
+    assert notices[-2].state == 'degraded'
+    assert 'did not improve' in notices[-2].message
+    assert notices[-1].state == 'failed'  # The finite fake recorder then ends.
     assert source._closed
     assert source._proc.poll() is not None
 
@@ -697,8 +827,8 @@ async def test_a_microphone_without_a_gain_control_keeps_capturing(tmp_path, mon
     frames = await collect(source)
 
     assert len(frames) == 300, "all six seconds of audio must arrive"
-    assert [n.state for n in notices] == ['calibrating', 'degraded']
-    assert 'no supported gain control' in notices[-1].message
+    assert [n.state for n in notices] == ['calibrating', 'degraded', 'failed']
+    assert 'no supported gain control' in notices[-2].message
     assert len(measured) == 2, "once it has stood down it must not measure or retry"
 
 
@@ -1006,7 +1136,8 @@ async def test_manual_change_between_original_read_and_setter_is_not_overwritten
     assert gain.reductions == 0
     assert gain.setting == FakeSetting(99), "an operator's manual change must stand"
     assert gain.restored == []
-    assert notices[-1].state == 'degraded'
+    assert notices[-2].state == 'degraded'
+    assert notices[-1].state == 'failed'
 
 
 async def test_reader_exception_still_joins_and_rolls_back(tmp_path, monkeypatch):

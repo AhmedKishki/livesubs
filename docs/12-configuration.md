@@ -19,6 +19,7 @@
 | `livesubs --serve --audio SPEC` | Use `synth`, `file:PATH[@SPEED]` or `pw:TARGET` directly. |
 | `livesubs --approaches` | List registered approaches and availability. |
 | `livesubs --preflight` | Check capture, signal, clipping and network diagnostics. |
+| `livesubs --preflight --audio pw:TARGET` | Check the named microphone instead of the saved capture target. |
 | `livesubs --check` | Validate configuration without probing providers. |
 | `livesubs --init-config [PATH]` | Write a starter config, default `./livesubs.yaml`. |
 | `livesubs --config PATH --check` | Validate a specific configuration. |
@@ -34,7 +35,7 @@
 | `--speaker auto\|CODE` | Startup, `--serve`, `--check` or `--preflight`. Selects Automatic or a model-supported manual code such as `ar`, `fr` or `zh-HK`; an explicit flag skips the startup speaker picker. Deprecated `en+de` means `auto`. |
 | `--exit-on-failure` | Startup or `--serve`. Exit with status 1 if the pipeline dies, so a supervisor restarts the process. |
 | `--script`, `--speed`, `--once` | the `sim` approach |
-| `--audio` | A `pw:TARGET` preference for startup, or a direct input with `--serve`. |
+| `--audio` | A `pw:TARGET` preference for startup, a microphone override for `--preflight`, or a direct input with `--serve`. |
 | `--cues PATH` | `--approach live-text` |
 | `--speed` | also sets the pace for `--replay` |
 | `--verify`, `--scope project\|global`, `--no-save` | `--set-key` |

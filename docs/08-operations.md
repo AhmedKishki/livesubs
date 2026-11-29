@@ -71,7 +71,7 @@ sudo ufw allow 8000/tcp comment 'livesubs'
 | # | Check | How | Expected |
 | --- | --- | --- | --- |
 | 1 | Capture target present | `uv run livesubs --preflight` | the configured source exists |
-| 2 | Capture carries signal | speak during preflight | a measured speech signal, not digital silence |
+| 2 | Capture carries signal | speak through the actual lecture microphone during preflight | measurable input, not digital silence; this does not prove speech is intelligible |
 | 3 | Capture not clipping | the `--preflight` clipping line | no clipping |
 | 4 | Language routing sane | Speak English/German test turns with a viewer in each target; include a mixed boundary. | Each target stays in its own language; matching homogeneous speech needs no MT. |
 | 5 | Latency acceptable | per-segment latency lines during rehearsal | no growing lag |
@@ -84,6 +84,7 @@ sudo ufw allow 8000/tcp comment 'livesubs'
 - For a manual source outside the automatic pair, select its exact supported code and rehearse a full turn. A Nova-3 Arabic pin can feed Arabic readers by transcription while English/German readers require translation. Model documentation and stub tests are not a substitute for native-language quality checks.
 
 - Preflight checks source presence, signal, clipping and configuration, then reports network diagnostics. It does not authenticate provider keys.
+- Connect external inputs before choosing a microphone, or press **R** in the picker to refresh. See [audio capture](02-audio-capture.md#finding-a-capture-device) for missing jack inputs, sound-card profiles and direct hall feeds.
 - Check 6 is the one preflight cannot finish.
 - Installed startup verifies the selected Deepgram and DeepSeek keys before serving. New keys go into the per-user credential file. A rejected saved key is replaced in its existing source file when the operator confirms a replacement.
 - `uv run livesubs --keys` reports key presence and origin, not whether a provider accepts it.
@@ -132,7 +133,7 @@ sudo ufw allow 8000/tcp comment 'livesubs'
 ## Failure behaviour
 
 - An exception escaping the publisher sets the session to `stopped` with the generic detail `publisher failed`.
-- A normal end of the audio source, including a capture failure that returns normally, can leave the status `live` with no new output.
+- A normal end of the audio source can leave the status `live` with no new output. An unexpected recorder EOF reports a capture error and marks capture delayed before ending the stream; it does not switch microphones or automatically restart capture.
 - Runtime provider failover is not implemented. Provider failures can leave gaps while the server continues running.
 - A stall watchdog is not implemented, so a silent capture does not by itself raise `stopped`.
 - Watch the terminal and `/admin` for unexpected gaps while the presenter is speaking.
@@ -169,7 +170,8 @@ sudo ufw allow 8000/tcp comment 'livesubs'
 
 | Symptom | Likely cause | Action |
 | --- | --- | --- |
-| No subtitles at all | capture target wrong or muted | check pre-flight 1 and 2. A muted default microphone is the usual cause |
+| No subtitles at all | no active viewer, unusable input, or a provider failure | Connect a viewer, not just `/admin`. Check the selected source and preflight signal, then recognition and translation errors in the terminal. A moving input meter alone does not prove speech is present. |
+| External microphone absent from the list | stale list, an analog jack using an existing source, or no OS capture node | Press **R** in the picker. Check the system's input profile and port and the connection compatibility described in [audio capture](02-audio-capture.md#finding-a-capture-device). |
 | Subtitles frozen but the status is live | capture is delivering silence, or recognition stopped without its socket closing | check the microphone and the terminal; restart the session |
 | No translation for a segment | the translation returned nothing | the pipeline drops the segment and publishes an error. Check the MT key and the provider log |
 | Growing lag over minutes | translation backlog | inspect terminal timings, provider response times and host CPU load |

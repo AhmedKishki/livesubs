@@ -351,7 +351,7 @@ def run_preflight(
                 )
             else:
                 verdict = True
-                note = ""
+                note = "  <-- signal present; speech intelligibility is not tested"
             checks.append(
                 Check("capture signal", verdict, f"{dbfs:.1f} dBFS{note}")
             )
@@ -454,7 +454,9 @@ def _main(settings: Settings, *, approach_name: str | None = None) -> int:
         "    that isolation blocks. If it fails, no attendee can reach the server and\n"
         "    you need the travel-router fallback (docs/07-delivery-qr.md). This is the\n"
         "    check most likely to invalidate the design.\n"
-        "  * Microphone aimed at the presenter.\n"
+        "  * Speak through the actual lecture microphone with a viewer connected, not\n"
+        "    just the operator console, and confirm that correct words appear. Signal\n"
+        "    level alone can be noise, hum or echo; it does not verify recognition.\n"
         "  * Mains power connected and suspend disabled."
     )
 

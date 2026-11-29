@@ -15,6 +15,7 @@ import pytest
 from livesubs import config as config_module
 from livesubs import keystore, launcher
 from livesubs.config import Settings
+from livesubs.launcher import _select_microphone
 
 
 def make_settings(**overrides: object) -> Settings:
@@ -185,12 +186,39 @@ def test_non_tty_refuses_stale_configured_target(monkeypatch):
         )
 
 
-def test_no_sources_is_fatal(monkeypatch):
+def test_no_sources_is_fatal_without_an_interactive_picker(monkeypatch):
     use_sources(monkeypatch, [])
     accept_keys(monkeypatch)
 
     with pytest.raises(ValueError, match="No PipeWire microphone"):
-        launcher.prepare_live_start(make_settings(), interactive=True)
+        launcher.prepare_live_start(make_settings(), interactive=False)
+
+
+def test_empty_interactive_list_can_wait_for_a_microphone(monkeypatch):
+    use_sources(monkeypatch, [])
+    accept_keys(monkeypatch)
+    calls = use_picker(monkeypatch, "new-usb-mic")
+
+    result = launcher.prepare_live_start(make_settings(), interactive=True)
+
+    assert calls == [([], None)]
+    assert result.capture_target == "new-usb-mic"
+
+
+def test_real_picker_receives_a_fresh_discovery_callback(monkeypatch):
+    from livesubs.audio import selection
+
+    connected = [("internal", "Laptop microphone")]
+    use_sources(monkeypatch, connected)
+
+    def picker(sources, *, preferred, refresh_sources):
+        assert sources == [("internal", "Laptop microphone")]
+        connected.append(("usb", "External microphone"))
+        assert refresh_sources() == connected
+        return "usb"
+
+    monkeypatch.setattr(selection, "select_microphone", picker)
+    assert _select_microphone(list(connected), None) == "usb"
 
 
 def test_enumeration_error_is_fatal(monkeypatch):

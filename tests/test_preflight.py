@@ -303,3 +303,12 @@ def test_disabled_auto_gain_does_not_hide_clipping(capture_checks, monkeypatch):
                         CaptureMeasurement(48000, -3, 0, .1, -100))
     checks = preflight.run_preflight(capture_checks, require_credentials=False)
     assert next(c for c in checks if c.label == "clipping").ok is False
+
+
+def test_signal_pass_does_not_claim_that_speech_was_recognised(capture_checks, monkeypatch):
+    monkeypatch.setattr(preflight, "calibrate_capture", lambda *a, **k:
+                        CaptureMeasurement(48000, -20, -8, 0, -100))
+    checks = preflight.run_preflight(capture_checks, require_credentials=False)
+    signal = next(c for c in checks if c.label == "capture signal")
+    assert signal.ok is True
+    assert "intelligibility is not tested" in signal.detail

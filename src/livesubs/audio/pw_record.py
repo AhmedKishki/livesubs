@@ -47,6 +47,7 @@ from livesubs.audio.calibration import (
     calibrate_capture,
     measure_pcm,
 )
+from livesubs.audio.capture_command import capture_command
 from livesubs.audio.hardware_gain import discover_gain_control
 
 __all__ = ["GainProtectionError", "PwRecordSource", "pipewire_sources"]
@@ -66,7 +67,7 @@ class GainProtectionError(CalibrationError):
 
 
 def pipewire_sources() -> list[tuple[str, str]]:
-    """Return ``(node.name, node.description)`` for every capture source.
+    """Return ``(node.name, node.description)`` for physical and virtual capture sources.
 
     The single place that asks PipeWire what is available. Both this backend and the
     pre-flight check use it, so the two cannot disagree about what exists.
@@ -78,14 +79,31 @@ def pipewire_sources() -> list[tuple[str, str]]:
     if result.returncode != 0:
         raise RuntimeError(f"pw-dump failed: {result.stderr.strip() or 'no output'}")
 
+    try:
+        nodes = json.loads(result.stdout)
+    except (ValueError, TypeError) as exc:
+        raise RuntimeError("pw-dump returned invalid JSON; check PipeWire discovery") from exc
+    if not isinstance(nodes, list):
+        raise RuntimeError("pw-dump returned invalid data: expected a list of objects")  # noqa: TRY004 -- external discovery failure, not caller misuse
     sources: list[tuple[str, str]] = []
-    for node in json.loads(result.stdout):
+    for node in nodes:
+        if not isinstance(node, dict):
+            raise RuntimeError("pw-dump returned invalid data: expected node objects")  # noqa: TRY004 -- normalize malformed external data
         if node.get("type") != "PipeWire:Interface:Node":
             continue
-        props = node.get("info", {}).get("props", {})
-        if props.get("media.class") != "Audio/Source":
+        info = node.get("info")
+        if not isinstance(info, dict) or not isinstance(info.get("props"), dict):
+            raise RuntimeError("pw-dump returned invalid node info/properties")  # noqa: TRY004 -- normalize malformed external data
+        props = info["props"]
+        if props.get("media.class") not in ("Audio/Source", "Audio/Source/Virtual"):
             continue
-        sources.append((props.get("node.name", ""), props.get("node.description", "")))
+        name = props.get("node.name")
+        if not isinstance(name, str) or not name.strip():
+            raise RuntimeError("pw-dump returned a capture source without a valid node.name")
+        description = props.get("node.description", "")
+        if not isinstance(description, str):
+            raise RuntimeError("pw-dump returned a capture source with an invalid description")  # noqa: TRY004 -- normalize malformed external data
+        sources.append((name, description))
 
     return sources
 
@@ -107,6 +125,8 @@ class PwRecordSource:
         calibration: CalibrationConfig | None = None,
     ) -> None:
         self.target = target
+        if not isinstance(target, str) or not target.strip():
+            raise ValueError("capture requires an explicit PipeWire source name")
         self.sample_rate = sample_rate
         self.frame_ms = frame_ms
         self.binary = binary
@@ -165,10 +185,10 @@ class PwRecordSource:
         try:
             available = pipewire_sources()
         except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as exc:
-            # Not being able to enumerate is our problem, not the device's. Refusing
-            # to capture because pw-dump is missing would be perverse.
-            logger.warning("cannot list PipeWire sources, skipping target check: %s", exc)
-            return
+            raise ValueError(
+                f"cannot verify PipeWire capture source {self.target!r}: {exc}; "
+                "check that pw-dump is installed and PipeWire is running, then retry"
+            ) from exc
 
         names = sorted(name for name, _ in available if name)
         if self.target not in names:
@@ -460,6 +480,12 @@ class PwRecordSource:
                     # to ignore the one entry that matters.
                     if not self._closed:
                         self._died = True
+                        self._notice(
+                            'failed',
+                            f"Microphone capture ended unexpectedly for {self.target!r}; "
+                            "check the selected input and PipeWire. "
+                            f"Recorder: {self.diagnostics() or 'no diagnostics'}",
+                        )
                         logger.error(
                             "capture stopped: %s", self.diagnostics() or "no diagnostics"
                         )
@@ -598,18 +624,7 @@ class PwRecordSource:
         self._diagnostics = None
 
         self._proc = subprocess.Popen(
-            [
-                self.binary,
-                "--target",
-                self.target,
-                "--rate",
-                str(self.sample_rate),
-                "--channels",
-                "1",
-                "--format",
-                "s16",
-                "-",
-            ],
+            capture_command(self.binary, self.target, self.sample_rate),
             stdout=subprocess.PIPE,
             stderr=self._stderr,
         )

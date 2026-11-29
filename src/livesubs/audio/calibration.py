@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from livesubs.audio.capture_command import capture_command
 from livesubs.audio.hardware_gain import GainUnavailable, discover_gain_control
 
 logger = logging.getLogger(__name__)
@@ -70,8 +71,8 @@ class CalibrationNotice:
     """A capture-health report for the operator.
 
     ``state`` is one of ``calibrating`` and ``adjusting`` (work in progress, so the
-    session shows as delayed), ``ready`` (done), ``failed`` (startup calibration could not
-    finish, and capture will not start) and ``degraded`` (runtime gain protection has given
+    session shows as delayed), ``ready`` (done), ``failed`` (capture failed or startup
+    calibration could not finish) and ``degraded`` (runtime gain protection has given
     up, but capture continues and the operator should act by hand).
     """
 
@@ -125,8 +126,7 @@ def measure_capture(
         raise CalibrationError("CAPTURE_CALIBRATION_CANCELLED: capture check stopped")
     try:
         proc = subprocess.Popen(
-            [binary, "--target", target, "--rate", str(sample_rate),
-             "--channels", "1", "--format", "s16", "-"],
+            capture_command(binary, target, sample_rate),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
         )
     except OSError as exc:
