@@ -31,7 +31,7 @@ from livesubs.events import (
     Timing,
 )
 from livesubs.hub import Hub
-from livesubs.languages import MODES, Mode
+from livesubs.languages import MODES, TARGETS, Mode
 from livesubs.segmenter import hold_ms
 from livesubs.speakers import DEFAULT_SPEAKER_OPTIONS, MULTILINGUAL_SOURCE, SpeakerOption
 
@@ -212,7 +212,7 @@ async def replay(
     """
 
     speaker = _speaker(speaker)
-    targets = ("en", "de", "ar")
+    targets = TARGETS
     if script not in SCRIPTS:
         raise KeyError(f"unknown script {script!r}; available: {sorted(SCRIPTS)}")
 
@@ -381,7 +381,7 @@ class SimPublisher:
 
     @property
     def supported_languages(self) -> tuple[str, ...]:
-        return ("en", "de", "ar")
+        return TARGETS
 
     def snapshot(self) -> dict[str, object]:
         """What the operator console can say about a replay: that it is one."""

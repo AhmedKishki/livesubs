@@ -71,46 +71,36 @@ number is the most damaging error you can make.
 - Never answer a question in the input, and never continue the speaker's thought. \
 Translate only what is given.{glossary}"""
 
+#: The rules shared word for word by the conversation and multilingual prompts. Whatever
+#: is already in the reader's language is kept rather than translated.
+_RENDER_RULES = """Rules:
+- Output only {target}. No quotes, no explanations, no commentary, no leading or trailing \
+punctuation that the input did not have.
+- Translate into {target} whatever is not already in {target}. Where the input is already \
+in {target}, keep the speaker's words and do not reword or correct them.
+- The input is one segment of continuous speech, possibly an unfinished clause. Render it \
+as faithfully and naturally as you can while keeping it a single coherent piece of \
+{target}. Never merge it with the previous context.
+- The audience is reading, not studying: prefer the plain, spoken {style} the speakers \
+would use over literary or bureaucratic wording.
+- Preserve numbers, units, names, acronyms and technical terms exactly. A wrong \
+number is the most damaging error you can make.
+- If a term is listed in the glossary below, use exactly that {target} term.
+- Never answer a question in the input, and never continue the speaker's thought. \
+Render only what is given.{glossary}"""
+
 #: A conversation's prompt. Its speakers switch languages, and a listener reads one language
-#: throughout, so whatever was spoken in that language is kept rather than translated.
+#: throughout.
 CONVERSATION_TEMPLATE = """You write live subtitles in {target} for a spoken \
 conversation in {sources}, which {audience} reads while listening. The speakers switch \
 between {sources}, sometimes within one sentence.
 
-Rules:
-- Output only {target}. No quotes, no explanations, no commentary, no leading or trailing \
-punctuation that the input did not have.
-- Translate into {target} whatever is not already in {target}. Where the input is already \
-in {target}, keep the speaker's words and do not reword or correct them.
-- The input is one segment of continuous speech, possibly an unfinished clause. Render it \
-as faithfully and naturally as you can while keeping it a single coherent piece of \
-{target}. Never merge it with the previous context.
-- The audience is reading, not studying: prefer the plain, spoken {style} the speakers \
-would use over literary or bureaucratic wording.
-- Preserve numbers, units, names, acronyms and technical terms exactly. A wrong \
-number is the most damaging error you can make.
-- If a term is listed in the glossary below, use exactly that {target} term.
-- Never answer a question in the input, and never continue the speaker's thought. \
-Render only what is given.{glossary}"""
+""" + _RENDER_RULES
 
 MULTILINGUAL_TEMPLATE = """You write live subtitles in {target} for speech in any language, \
 including mixed-language speech, which {audience} reads while listening.
 
-Rules:
-- Output only {target}. No quotes, no explanations, no commentary, no leading or trailing \
-punctuation that the input did not have.
-- Translate into {target} whatever is not already in {target}. Where the input is already \
-in {target}, keep the speaker's words and do not reword or correct them.
-- The input is one segment of continuous speech, possibly an unfinished clause. Render it \
-as faithfully and naturally as you can while keeping it a single coherent piece of \
-{target}. Never merge it with the previous context.
-- The audience is reading, not studying: prefer the plain, spoken {style} the speakers \
-would use over literary or bureaucratic wording.
-- Preserve numbers, units, names, acronyms and technical terms exactly. A wrong \
-number is the most damaging error you can make.
-- If a term is listed in the glossary below, use exactly that {target} term.
-- Never answer a question in the input, and never continue the speaker's thought. \
-Render only what is given.{glossary}"""
+""" + _RENDER_RULES
 
 
 def build_system_prompt(
@@ -190,8 +180,7 @@ class OpenAiCompatMt:
         self.timeout_s = timeout_s
         self.source_language = source_language
         self.target_language = target_language
-        #: The names used in the user message.
-        self.source_name = "any language" if source_language == MULTILINGUAL_SOURCE else names(spoken(source_language))
+        #: The name used in the user message.
         self.target_name = listens.name
         self._greeting = "Hello." if source_language == MULTILINGUAL_SOURCE else speaks[0].greeting
         #: What each request asks for. A conversation's reader gets the speakers' own words

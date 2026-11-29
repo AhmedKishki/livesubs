@@ -43,9 +43,6 @@ __all__ = ["TargetWorker", "WorkerEnv"]
 
 logger = logging.getLogger(__name__)
 
-#: One immutable committed source segment, including its frozen language evidence.
-Item = SourceSegment
-
 
 @dataclass(slots=True)
 class WorkerEnv:
@@ -92,7 +89,7 @@ class TargetWorker:
         self._provider = provider
         self._factory = factory
 
-        self.queue: deque[Item] = deque()
+        self.queue: deque[SourceSegment] = deque()
         self._wake = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         self._draining = False
@@ -224,7 +221,7 @@ class TargetWorker:
 
     # --- taking work ----------------------------------------------------------------
 
-    def offer(self, item: Item | tuple[int, str, int, int]) -> None:
+    def offer(self, item: SourceSegment) -> None:
         """Queue a committed segment, if a viewer of this language is waiting for it.
 
         A worker's own flag is not enough: it can have retired without being cleared yet,
@@ -234,8 +231,7 @@ class TargetWorker:
 
         if not self.active or not self.demand_is_current():
             return
-        # Low-level callers predating language evidence remain conservative MT callers.
-        self.queue.append(item if isinstance(item, SourceSegment) else SourceSegment(*item))
+        self.queue.append(item)
         self._shed()
         self._wake.set()
         self.check_lag()
@@ -287,7 +283,7 @@ class TargetWorker:
                     self.queue.clear()
                     continue
                 item = self.queue.popleft()
-                if item.language in {"en", "de", "ar"} and item.language == self.language:
+                if item.language == self.language:
                     self._publish(
                         item.seq, SegmentState.FINAL, item.text,
                         src=item.text, audio_ms=item.end_ms,

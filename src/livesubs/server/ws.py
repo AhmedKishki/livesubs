@@ -20,7 +20,7 @@ from pydantic import TypeAdapter, ValidationError
 from livesubs.config import Settings
 from livesubs.events import AckMessage, ClientMessage, WireMessage
 from livesubs.hub import ClientRole, Hub, Subscriber
-from livesubs.languages import LANGUAGES
+from livesubs.languages import names
 from livesubs.server.sessions import Session
 
 __all__ = ["UnsupportedLanguage", "build_router", "role_from"]
@@ -165,8 +165,7 @@ def build_router(settings: Settings) -> APIRouter:
         try:
             role = role_from(websocket.query_params.get("role"), session)
         except UnsupportedLanguage as unsupported:
-            info = LANGUAGES.get(unsupported.language)
-            name = info.name if info is not None else unsupported.language
+            name = names((unsupported.language,))
             await _refuse(
                 websocket,
                 WS_UNSUPPORTED_LANGUAGE,

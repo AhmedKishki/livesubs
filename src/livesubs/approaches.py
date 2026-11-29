@@ -362,7 +362,6 @@ def build_asr(settings: Settings) -> AsrProvider:
             "see docs/11-extending.md"
         )
 
-    validate_speaker(settings)
     key = _credentials(settings, provider.name)
     if key is None:
         raise ValueError(

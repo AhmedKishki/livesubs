@@ -16,6 +16,7 @@ from livesubs.speakers import normalize_speaker
 __all__ = [
     "LANGUAGES",
     "MODES",
+    "TARGETS",
     "Language",
     "Mode",
     "language",
@@ -74,6 +75,9 @@ LANGUAGES: dict[str, Language] = {
         rtl=True,
     ),
 }
+
+#: The subtitle languages every session offers, in this order.
+TARGETS: tuple[str, ...] = tuple(LANGUAGES)
 
 
 def language(code: str) -> Language:
@@ -139,7 +143,7 @@ class Mode:
         chosen = tuple(targets)
         if not chosen:
             return self
-        if len(chosen) != 3 or set(chosen) != {"en", "de", "ar"}:
+        if len(chosen) != len(TARGETS) or set(chosen) != set(TARGETS):
             raise ValueError(
                 "remove session.targets: every session offers en, de, ar; "
                 "subsets, duplicates and unsupported targets are not supported"
@@ -149,11 +153,10 @@ class Mode:
 
 #: Common recognition settings; other syntactically valid manual codes are built on demand.
 MODES: dict[str, Mode] = {
-    "auto": Mode(source="en+de", targets=("en", "de", "ar")),
-    "en": Mode(source="en", targets=("en", "de", "ar")),
-    "de": Mode(source="de", targets=("en", "de", "ar")),
-    "ar": Mode(source="ar", targets=("en", "de", "ar")),
-    "en+de": Mode(source="en+de", targets=("en", "de", "ar")),
+    "auto": Mode(source="en+de", targets=TARGETS),
+    "en": Mode(source="en", targets=TARGETS),
+    "de": Mode(source="de", targets=TARGETS),
+    "ar": Mode(source="ar", targets=TARGETS),
 }
 
 
@@ -164,5 +167,5 @@ def mode_for(speaker: str, targets: Sequence[str] = ()) -> Mode:
         warnings.warn("session.speaker en+de is deprecated; use auto instead", stacklevel=2)
         speaker = "auto"
     speaker = normalize_speaker(speaker)
-    mode = MODES.get(speaker, Mode(source=speaker, targets=("en", "de", "ar")))
+    mode = MODES.get(speaker, Mode(source=speaker, targets=TARGETS))
     return mode.narrowed(targets)

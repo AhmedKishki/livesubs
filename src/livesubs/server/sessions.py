@@ -20,7 +20,7 @@ from typing import Any
 
 from livesubs.events import HelloMessage, HelloPayload, PipelineStatus
 from livesubs.hub import Hub, SegmentPublisher
-from livesubs.languages import Mode
+from livesubs.languages import TARGETS, Mode
 from livesubs.metrics import LoopMonitor, process_stats
 from livesubs.speakers import DEFAULT_SPEAKER_OPTIONS, MULTILINGUAL_SOURCE, normalize_speaker
 
@@ -48,12 +48,12 @@ class Session:
         #: Stable source capabilities, independent of recognition intent.
         self.source = MULTILINGUAL_SOURCE
         self.speaker_options = tuple(getattr(publisher, "speaker_options", DEFAULT_SPEAKER_OPTIONS))
-        if default_language not in {"en", "de", "ar"}:
+        if default_language not in TARGETS:
             raise ValueError("default_language must be en, de or ar")
         self.default_language = default_language
         self.revision = 0
         #: All three targets are required; fallback is not derived from their order.
-        self.targets = _targets(mode, publisher)
+        self.targets = _targets(publisher)
         self.hub = Hub(self.targets)
         self.publisher = publisher
         #: Called when the publisher dies with an exception. A service uses it to exit, so
@@ -118,7 +118,7 @@ class Session:
         """Validate the entire update before recording either choice, without yielding."""
         allowed = {
             "speaker": {option.code for option in self.speaker_options},
-            "default_language": {"en", "de", "ar"},
+            "default_language": set(TARGETS),
         }
         if not isinstance(values, dict) or not values or values.keys() - allowed.keys():
             raise ValueError("expected speaker and/or default_language")
@@ -214,14 +214,13 @@ class Session:
         self._task = None
 
 
-def _targets(mode: Mode, publisher: SegmentPublisher) -> tuple[str, ...]:
+def _targets(publisher: SegmentPublisher) -> tuple[str, ...]:
     """Reject an incapable publisher rather than silently narrowing the fixed offer."""
 
     declared = getattr(publisher, "supported_languages", None) or ()
-    offered = ("en", "de", "ar")
-    if not set(offered).issubset(declared):
+    if not set(TARGETS).issubset(declared):
         raise ValueError("publisher must support all subtitle languages: en, de, ar")
-    return offered
+    return TARGETS
 
 
 class SessionRegistry:

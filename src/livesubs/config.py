@@ -46,7 +46,7 @@ from livesubs.keystore import (
     read_env_file,
     resolve_key,
 )
-from livesubs.languages import Mode, mode_for
+from livesubs.languages import TARGETS, Mode, mode_for
 
 __all__ = [
     "CONFIG_FILENAME",
@@ -178,7 +178,7 @@ class SessionSettings(_Group):
     @field_validator("default_language")
     @classmethod
     def validate_fallback(cls, value: str) -> str:
-        if value not in ("en", "de", "ar"):
+        if value not in TARGETS:
             raise ValueError("session.default_language must be en, de or ar")
         return value
 
@@ -188,7 +188,7 @@ class SessionSettings(_Group):
         if value:
             mode_for("auto", value)
             warnings.warn("session.targets is deprecated; remove session.targets", stacklevel=2)
-            return ["en", "de", "ar"]
+            return list(TARGETS)
         return value
 
 

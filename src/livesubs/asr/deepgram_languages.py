@@ -5,10 +5,7 @@ Model options: https://developers.deepgram.com/docs/model.md
 Do not merge multilingual/hint coverage into these manual-language sets.
 """
 
-from livesubs.speakers import SpeakerOption, normalize_speaker
-
-SOURCE_URL = "https://developers.deepgram.com/docs/models-languages-overview.md"
-CHECKED_DATE = "2026-10-24"
+from livesubs.speakers import DEFAULT_SPEAKER_OPTIONS, SpeakerOption, normalize_speaker
 
 # One source row per documented language; regional codes retain their exact spelling.
 _NOVA3 = (
@@ -98,7 +95,7 @@ def speaker_options(model: str = "nova-3", language: str | None = None) -> tuple
         raise ValueError(f"unsupported Deepgram model {model!r}; no verified language catalogue")
     options = _MODELS[model]
     if model in _AUTO_MODELS:
-        options = (SpeakerOption("auto", "Automatic (English/German)"), *options)
+        options = (DEFAULT_SPEAKER_OPTIONS[0], *options)
     if language is None:
         return options
     compatible = []

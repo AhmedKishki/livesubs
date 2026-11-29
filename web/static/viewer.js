@@ -69,7 +69,7 @@ function reloadOnce() {
   window.location.reload();
 }
 
-function buildControls(overlay, session, language, strings) {
+function buildControls(overlay, strings) {
   const wrap = document.createElement("div");
   wrap.className = "controls";
 
@@ -141,7 +141,7 @@ export function buildLanguageButtons(session, language, strings) {
   const group = document.createElement("nav");
   group.className = "viewer-languages";
   group.setAttribute("aria-label", strings.language);
-  for (const code of ["en", "de", "ar"]) {
+  for (const code of session.languages) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = nativeNameOf(code, session);
@@ -202,7 +202,7 @@ async function main() {
   });
 
   document.body.append(root, buildLanguageButtons(session, language, strings),
-    buildControls(overlay, session, language, strings));
+    buildControls(overlay, strings));
 
   // Do not open a socket for a language the session cannot produce: the server would
   // refuse it with close code 4403, and a refused socket is a way to learn what the
@@ -214,7 +214,7 @@ async function main() {
 
   client = new ViewerClient({
     sessionId,
-    role: roleFor(language, session),
+    role: roleFor(language),
     overlay,
     pill,
     onHello: (hello) => {

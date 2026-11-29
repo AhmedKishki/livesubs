@@ -10,6 +10,7 @@ from typing import TextIO
 from livesubs import keystore
 from livesubs.audio import pw_record
 from livesubs.config import Settings
+from livesubs.languages import LANGUAGES
 
 __all__ = ["prepare_live_start"]
 
@@ -51,7 +52,7 @@ def prepare_live_start(
                 speaker,
             )
         fallback = _select_setting(
-            "Fallback subtitle language", [("en", "English"), ("de", "Deutsch"), ("ar", "العربية")],
+            "Fallback subtitle language", [(code, lang.native) for code, lang in LANGUAGES.items()],
             fallback,
         )
 

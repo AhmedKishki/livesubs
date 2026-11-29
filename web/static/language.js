@@ -138,7 +138,7 @@ export function chooseLanguage(requested, session, browser = {}) {
   const preferences = browser.languages?.length ? browser.languages : [browser.language];
   for (const preference of preferences) {
     const primary = typeof preference === "string" ? preference.trim().toLowerCase().split("-")[0] : "";
-    if (["en", "de", "ar"].includes(primary) && isOffered(primary, session)) return primary;
+    if (isOffered(primary, session)) return primary;
   }
   return session.default_language ?? session.default;
 }
@@ -153,7 +153,7 @@ export function isOffered(language, session) {
  *
  * Every resolved language is explicit, so reconnects cannot follow a changed fallback.
  */
-export function roleFor(language, session) {
+export function roleFor(language) {
   return `viewer_${language}`;
 }
 
@@ -180,7 +180,7 @@ export function segmentText(segment, language) {
  * Manual choices stay explicit, including the fallback. Other parameters and the
  * fragment are preserved, and duplicate language parameters are canonicalised.
  */
-export function viewerUrlWithLanguage(href, language, defaultLanguage) {
+export function viewerUrlWithLanguage(href, language) {
   const url = new URL(href, "http://localhost");
   url.searchParams.set("lang", language);
   return `${url.pathname}${url.search}${url.hash}`;

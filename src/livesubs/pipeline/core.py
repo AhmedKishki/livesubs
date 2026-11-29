@@ -409,26 +409,7 @@ class LivePipeline:
                     self._speech_final = False
 
                     if decision is Decision.EMIT:
-                        # What the recogniser has said that has not been sent yet. Taken from
-                        # the assembler, not from the newest event: that event describes the
-                        # recogniser's chunk, not this segment.
-                        committed = self._assembler.commit_source(pin=self._pin())
-                        if committed.text.strip():
-                            # The span is taken from the buffer rather than from the
-                            # current frame: speech began at `started_ms` and stopped at
-                            # `end_ms`, and the gap since then is the pause that closed the
-                            # segment. A cue covering the pause too would sit on screen
-                            # through the one moment a viewer looks up.
-                            self._dispatch(
-                                SourceSegment(
-                                    self._seq,
-                                    committed.text,
-                                    buffer.started_ms,
-                                    max(buffer.end_ms, buffer.started_ms),
-                                    committed.language,
-                                )
-                            )
-                            self._seq += 1
+                        self._commit_pending()
                         # The clock resets even for an empty run, so the next segment
                         # starts when speech resumes rather than when this one ended.
                         buffer.reset(stats.now_ms)
@@ -595,8 +576,12 @@ class LivePipeline:
             self._recognition_state = "applying" if self._require_hub().has_viewers else "paused"
 
     def _commit_pending(self) -> None:
+        # What the recogniser has said that has not been sent yet, taken from the assembler
+        # rather than the newest event, which describes only the recogniser's last chunk.
         committed = self._assembler.commit_source(pin=self._pin())
         if committed.text.strip():
+            # The span is the buffer's, not the current frame's: the pause that closed the
+            # segment is left out, so the cue is not on screen through it.
             buffer = self._buffer
             start = buffer.started_ms if buffer is not None else self._audio_ms
             end = max(start, buffer.end_ms) if buffer is not None else self._audio_ms
