@@ -1,0 +1,11 @@
+# Send the builder only what the image needs. Everything else stays on the host,
+# including keys (.env), local config (livesubs.yaml) and recordings.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!livesubs.yaml.example
+!src
+!web
+**/__pycache__
