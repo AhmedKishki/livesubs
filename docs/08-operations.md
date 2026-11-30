@@ -50,6 +50,43 @@ systemctl --user enable --now livesubs.service
 landing page : http://192.168.110.190:8000/   (open this, not the bind address 0.0.0.0)
 ```
 
+## Docker
+
+- The image runs the installed application on Ubuntu 24.04 with Python 3.14.7. Capture stays on the host: the container is a client of the host's PipeWire.
+- `.dockerignore` admits only the files the package needs, so the image holds no keys, local configuration or recordings.
+- Build the image in the checkout.
+
+```bash
+docker build -t livesubs .
+```
+
+- Start it in the folder that holds `livesubs.yaml` and `.env`. The interactive startup runs as on the host, and recordings land in that folder's `recordings/`.
+
+```bash
+docker run --rm -it --network host \
+  --user "$(id -u):$(id -g)" \
+  -e XDG_RUNTIME_DIR \
+  -v "$XDG_RUNTIME_DIR/pipewire-0:$XDG_RUNTIME_DIR/pipewire-0" \
+  --device /dev/snd --group-add audio \
+  -v /etc/localtime:/etc/localtime:ro \
+  -v "$PWD:$PWD" -w "$PWD" \
+  livesubs
+```
+
+- Arguments after the image name go to `livesubs`, for example `--preflight` or `--serve --approach sim`.
+
+| Option | Reason |
+| --- | --- |
+| `--rm` | Docker deletes the stopped container. Recordings stay in the folder. |
+| `-it` | The microphone picker needs a terminal. |
+| `--network host` | The server binds the host's port 8000, and the QR code shows the host's LAN address. |
+| `--user "$(id -u):$(id -g)"` | Recordings and saved keys belong to the user, not root. |
+| `-e XDG_RUNTIME_DIR` and the `pipewire-0` mount | `pw-record` and `pw-dump` reach the host's PipeWire through its socket. |
+| `--device /dev/snd --group-add audio` | `amixer` can lower the hardware gain on sustained clipping. The host grants the user device access through an ACL, which does not reach the container, so the container joins group `audio`. |
+| `-v /etc/localtime:/etc/localtime:ro` | Recording names use the host's local time. Without it the container uses UTC. |
+| `-v "$PWD:$PWD" -w "$PWD"` | livesubs reads `./livesubs.yaml` and `./.env` and writes `./recordings/` as on the host. |
+
+- The container does not see `~/.config/livesubs/`, so keep the configuration and keys in the folder.
 
 ## Firewall
 

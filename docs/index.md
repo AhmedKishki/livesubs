@@ -48,6 +48,7 @@
 | [audio/base.py](../src/livesubs/audio/base.py) | Audio source protocol and frame types. | Implementing a capture backend. |
 | [pacing_vectors.json](../spec/pacing_vectors.json) | Shared Python and JavaScript pacing fixtures. | Checking pacing parity. |
 | [livesubs.service](../deploy/livesubs.service) | Example systemd user unit. | Deploying a supervised process. |
+| [Dockerfile](../Dockerfile) and [.dockerignore](../.dockerignore) | Container image of the installed application and the files its build may read. | Changing the container image. |
 | `livesubs.yaml` and `.env` | Local deployment settings and credentials. | Configuring a checkout. |
 | `samples/*.mp3`, `samples/*.pdf`, and input `samples/*.srt` | Externally supplied corpus media and transcripts. | Preparing the sample corpus. |
 | `samples/*-16k-mono.wav` | Derived replay audio. | Running a corpus replay. |
